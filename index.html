@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Julia → MATLAB 转译实验台</title>
+<link rel="stylesheet" href="vendor/codemirror.css">
+<style>
+  :root {
+    --bg: #1e1f24;
+    --panel: #26272e;
+    --border: #3a3b44;
+    --fg: #d6d8e0;
+    --fg-dim: #8b8e9c;
+    --accent: #4f9cf9;
+    --ok: #3fb96a;
+    --err: #e5645f;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: flex; flex-direction: column;
+    background: var(--bg); color: var(--fg);
+    font: 14px/1.5 "Segoe UI", "Microsoft YaHei", sans-serif;
+  }
+  header {
+    display: flex; align-items: center; gap: 12px;
+    padding: 8px 14px; background: var(--panel);
+    border-bottom: 1px solid var(--border); flex: 0 0 auto;
+  }
+  header h1 { font-size: 15px; margin: 0; font-weight: 600; }
+  header .spacer { flex: 1; }
+  #wasmState { color: var(--fg-dim); font-size: 12px; }
+  #wasmState.ok { color: var(--ok); }
+  #wasmState.bad { color: var(--err); }
+  button {
+    background: var(--accent); color: #fff; border: 0; border-radius: 6px;
+    padding: 6px 14px; font-size: 13px; cursor: pointer;
+  }
+  button:hover { filter: brightness(1.1); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.ghost { background: transparent; color: var(--fg);
+    border: 1px solid var(--border); }
+  button.ghost:hover { border-color: var(--accent); color: var(--accent); }
+  kbd {
+    background: #33343d; border-radius: 4px; padding: 1px 6px;
+    font-size: 11px; color: var(--fg-dim);
+  }
+  main { flex: 1 1 auto; display: flex; min-height: 0; }
+  .pane { flex: 1 1 50%; display: flex; flex-direction: column; min-width: 0; }
+  .pane + .pane { border-left: 1px solid var(--border); }
+  .pane .pane-title {
+    padding: 5px 14px; font-size: 12px; color: var(--fg-dim);
+    background: var(--panel); border-bottom: 1px solid var(--border);
+    flex: 0 0 auto;
+  }
+  .pane .editor-host { flex: 1 1 auto; min-height: 0; position: relative; }
+  .editor-host .CodeMirror {
+    position: absolute; inset: 0; height: 100%;
+    background: var(--bg); color: var(--fg);
+    font-family: Consolas, "JetBrains Mono", monospace;
+    font-size: 13px; line-height: 1.5;
+  }
+  .CodeMirror-gutters { background: var(--bg); border-right: 1px solid var(--border); }
+  .CodeMirror-linenumber { color: #565863; }
+  .CodeMirror-cursor { border-left: 2px solid var(--accent); }
+  .cm-s-default .cm-keyword { color: #c792ea; }
+  .cm-s-default .cm-builtin { color: #82aaff; }
+  .cm-s-default .cm-variable { color: var(--fg); }
+  .cm-s-default .cm-string, .cm-s-default .cm-string-2 { color: #c3e88d; }
+  .cm-s-default .cm-number { color: #f78c6c; }
+  .cm-s-default .cm-comment { color: #676a76; font-style: italic; }
+  .cm-s-default .cm-atom { color: #ff9cac; }
+  .cm-s-default .cm-def { color: #ffd76d; }
+  .cm-s-default .cm-operator { color: #89ddff; }
+  #errPanel {
+    flex: 0 0 auto; height: 170px; overflow: auto;
+    background: var(--panel); border-top: 1px solid var(--border);
+    padding: 8px 14px; font-family: Consolas, monospace; font-size: 12.5px;
+  }
+  #errPanel .title {
+    color: var(--fg-dim); font-size: 12px; margin-bottom: 6px;
+    display: flex; align-items: center; gap: 8px;
+  }
+  #errPanel .title .tag { font-weight: 600; }
+  #errPanel.ok .title .tag { color: var(--ok); }
+  #errPanel.err .title .tag { color: var(--err); }
+  .err-item { display: block; width: 100%; text-align: left;
+    background: none; border: 0; color: var(--fg); padding: 2px 0;
+    font: inherit; cursor: pointer; white-space: pre-wrap; }
+  .err-item:hover { color: var(--accent); }
+  .err-item .loc { color: var(--err); margin-right: 8px; }
+  .matlab-line-count { color: var(--fg-dim); font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Julia → MATLAB 转译实验台</h1>
+  <span id="wasmState">WASM 加载中…</span>
+  <span class="spacer"></span>
+  <span class="matlab-line-count" id="matlabInfo"></span>
+  <button class="ghost" id="copyBtn" disabled>复制 MATLAB</button>
+  <button id="runBtn" disabled>转译 <kbd>Ctrl+Enter</kbd></button>
+</header>
+<main>
+  <div class="pane">
+    <div class="pane-title">Julia（左侧编辑，Ctrl+Enter 转译）</div>
+    <div class="editor-host"><textarea id="juliaSrc"></textarea></div>
+  </div>
+  <div class="pane">
+    <div class="pane-title">MATLAB（转译输出，可直接编辑/复制）</div>
+    <div class="editor-host"><textarea id="matlabOut"></textarea></div>
+  </div>
+</main>
+<div id="errPanel">
+  <div class="title"><span class="tag" id="errTag">就绪</span><span id="errMsg"></span></div>
+  <div id="errList"></div>
+</div>
+
+<script src="vendor/codemirror.js"></script>
+<script src="vendor/julia.js"></script>
+<script src="vendor/octave.js"></script>
+<script src="minijulia.js"></script>
+<script>
+'use strict';
+
+const SAMPLE = `function mpc(x, n)
+    Q = [1 0; 0 2]
+    s = 0
+    for k in 1:n
+        s += x * k
+    end
+    if s > 10 && n != 0
+        y = s ./ n
+    else
+        y = -s ^ 2
+    end
+    idx = x[1, end]
+    t = (1, "a")
+    return y
+end
+`;
+
+const juliaEditor = CodeMirror.fromTextArea(document.getElementById('juliaSrc'), {
+  mode: 'julia', lineNumbers: true, indentUnit: 4, tabSize: 4,
+});
+juliaEditor.setValue(SAMPLE);
+
+const matlabEditor = CodeMirror.fromTextArea(document.getElementById('matlabOut'), {
+  mode: 'octave', lineNumbers: true, indentUnit: 4, tabSize: 4,
+});
+matlabEditor.setOption('readOnly', false);
+
+const wasmState = document.getElementById('wasmState');
+const runBtn = document.getElementById('runBtn');
+const copyBtn = document.getElementById('copyBtn');
+const errPanel = document.getElementById('errPanel');
+const errTag = document.getElementById('errTag');
+const errMsg = document.getElementById('errMsg');
+const errList = document.getElementById('errList');
+const matlabInfo = document.getElementById('matlabInfo');
+
+let mod = null;          // WASM 模块实例
+let lastMatlab = '';     // 最近一次成功转译的输出（复制/下载用）
+
+function allocString(str) {
+  const bytes = mod.lengthBytesUTF8(str) + 1;
+  const ptr = mod._malloc(bytes);
+  mod.stringToUTF8(str, ptr, bytes);
+  return ptr;
+}
+
+function callTranspile(source) {
+  const srcPtr = allocString(source);
+  const retPtr = mod._mj_transpile(srcPtr);
+  const json = mod.UTF8ToString(retPtr);
+  mod._mj_free(retPtr);
+  mod._free(srcPtr);
+  return JSON.parse(json);
+}
+
+function jumpTo(line, col) {
+  juliaEditor.focus();
+  juliaEditor.setCursor({ line: line - 1, ch: col - 1 });
+  const end = juliaEditor.findWordAt({ line: line - 1, ch: col - 1 });
+  juliaEditor.setSelection(end.anchor, end.head);
+  juliaEditor.scrollIntoView({ line: line - 1, ch: col - 1 }, 80);
+}
+
+function showErrors(errors) {
+  errPanel.classList.remove('ok');
+  errPanel.classList.add('err');
+  errTag.textContent = '错误 ' + errors.length + ' 条';
+  errMsg.textContent = '';
+  errList.innerHTML = '';
+  for (const e of errors) {
+    const btn = document.createElement('button');
+    btn.className = 'err-item';
+    const loc = document.createElement('span');
+    loc.className = 'loc';
+    loc.textContent = e.line + ':' + e.col;
+    btn.appendChild(loc);
+    btn.appendChild(document.createTextNode(e.message));
+    btn.addEventListener('click', () => jumpTo(e.line, e.col));
+    errList.appendChild(btn);
+  }
+}
+
+function showOk() {
+  errPanel.classList.remove('err');
+  errPanel.classList.add('ok');
+  errTag.textContent = '成功';
+  errMsg.textContent = '转译完成';
+  errList.innerHTML = '';
+}
+
+function translate() {
+  if (!mod) return;
+  let result;
+  try {
+    result = callTranspile(juliaEditor.getValue());
+  } catch (e) {
+    showErrors([{ line: 1, col: 1, message: '内部错误: ' + e.message }]);
+    return;
+  }
+  if (result.ok) {
+    lastMatlab = result.matlab;
+    matlabEditor.setValue(lastMatlab);
+    const lines = lastMatlab ? lastMatlab.replace(/\n$/, '').split('\n').length : 0;
+    matlabInfo.textContent = lines + ' 行';
+    copyBtn.disabled = false;
+    showOk();
+  } else {
+    showErrors(result.errors);
+  }
+}
+
+runBtn.addEventListener('click', translate);
+copyBtn.addEventListener('click', () => {
+  navigator.clipboard.writeText(matlabEditor.getValue());
+});
+
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+    e.preventDefault();
+    translate();
+  }
+});
+
+// 编辑后提示重新转译（不自动转译，保持显式触发）。
+juliaEditor.on('change', () => {
+  if (errPanel.classList.contains('ok')) {
+    errMsg.textContent = '（源码已修改，按 Ctrl+Enter 重新转译）';
+  }
+});
+
+(async () => {
+  try {
+    mod = await createMiniJuliaModule();
+    wasmState.textContent = 'WASM 已加载';
+    wasmState.classList.add('ok');
+    runBtn.disabled = false;
+    translate();  // 载入示例即转译一次
+  } catch (e) {
+    wasmState.textContent = 'WASM 加载失败';
+    wasmState.classList.add('bad');
+    showErrors([{ line: 1, col: 1, message: '模块加载失败: ' + e.message }]);
+  }
+})();
+</script>
+</body>
+</html>
