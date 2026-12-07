@@ -119,7 +119,9 @@
 <script src="vendor/codemirror.js"></script>
 <script src="vendor/julia.js"></script>
 <script src="vendor/octave.js"></script>
-<script src="minijulia.js"></script>
+<!-- eb5ca62fd2 由 deploy_pages.sh 部署时替换为产物哈希（缓存击穿）；
+     本地直接打开时保持字面量，仅作为固定查询参数。 -->
+<script src="minijulia.js?v=eb5ca62fd2"></script>
 <script>
 'use strict';
 
@@ -223,9 +225,20 @@ function translate() {
     return;
   }
   if (result.ok) {
+    // 防御：页面与 wasm 版本不匹配（旧 wasm 无 pretty 字段）时给出明确
+    // 提示，而不是在渲染层抛 undefined.split。
+    if (typeof result.pretty !== 'string') {
+      showErrors([{
+        line: 1,
+        col: 1,
+        message: '页面与 WASM 版本不一致（浏览器缓存了旧模块），请强制刷新'
+               + '（Ctrl+Shift+R / Cmd+Shift+R）后重试',
+      }]);
+      return;
+    }
     lastMatlab = result.pretty;
     matlabEditor.setValue(lastMatlab);
-    const lines = lastMatlab ? lastMatlab.replace(/\n$/, '').split('\n').length : 0;
+    const lines = lastMatlab.replace(/\n$/, '').split('\n').length;
     matlabInfo.textContent = lines + ' 行';
     copyBtn.disabled = false;
     showOk();
@@ -255,7 +268,14 @@ juliaEditor.on('change', () => {
 
 (async () => {
   try {
-    mod = await createMiniJuliaModule();
+    // locateFile 给 wasm 追加与 glue 相同的版本参数，保证两者来自同一次
+    // 构建（避免「新页面 + 旧缓存 wasm」的混合状态）。
+    mod = await createMiniJuliaModule({
+      locateFile: function (path, prefix) {
+        return (prefix || '') + path
+            + (path.endsWith('.wasm') ? '?v=eb5ca62fd2' : '');
+      },
+    });
     wasmState.textContent = 'WASM 已加载';
     wasmState.classList.add('ok');
     runBtn.disabled = false;
