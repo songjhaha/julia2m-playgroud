@@ -94,11 +94,11 @@
 </head>
 <body>
 <header>
-  <h1>Julia → MATLAB 转译实验台</h1>
+  <h1>Julia 转译实验台</h1>
   <span id="wasmState">WASM 加载中…</span>
   <span class="spacer"></span>
   <span class="matlab-line-count" id="matlabInfo"></span>
-  <button class="ghost" id="copyBtn" disabled>复制 MATLAB</button>
+  <button class="ghost" id="copyBtn" disabled>复制输出</button>
   <button id="runBtn" disabled>转译 <kbd>Ctrl+Enter</kbd></button>
 </header>
 <main>
@@ -107,7 +107,7 @@
     <div class="editor-host"><textarea id="juliaSrc"></textarea></div>
   </div>
   <div class="pane">
-    <div class="pane-title">MATLAB（转译输出，可直接编辑/复制）</div>
+    <div class="pane-title">输出（Julia 风格 pretty print，可编辑/复制）</div>
     <div class="editor-host"><textarea id="matlabOut"></textarea></div>
   </div>
 </main>
@@ -223,7 +223,7 @@ function translate() {
     return;
   }
   if (result.ok) {
-    lastMatlab = result.matlab;
+    lastMatlab = result.pretty;
     matlabEditor.setValue(lastMatlab);
     const lines = lastMatlab ? lastMatlab.replace(/\n$/, '').split('\n').length : 0;
     matlabInfo.textContent = lines + ' 行';
