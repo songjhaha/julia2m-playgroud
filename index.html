@@ -119,9 +119,9 @@
 <script src="vendor/codemirror.js"></script>
 <script src="vendor/julia.js"></script>
 <script src="vendor/octave.js"></script>
-<!-- eb5ca62fd2 由 deploy_pages.sh 部署时替换为产物哈希（缓存击穿）；
+<!-- c5ef8b3d49 由 deploy_pages.sh 部署时替换为产物哈希（缓存击穿）；
      本地直接打开时保持字面量，仅作为固定查询参数。 -->
-<script src="minijulia.js?v=eb5ca62fd2"></script>
+<script src="minijulia.js?v=c5ef8b3d49"></script>
 <script>
 'use strict';
 
@@ -273,7 +273,7 @@ juliaEditor.on('change', () => {
     mod = await createMiniJuliaModule({
       locateFile: function (path, prefix) {
         return (prefix || '') + path
-            + (path.endsWith('.wasm') ? '?v=eb5ca62fd2' : '');
+            + (path.endsWith('.wasm') ? '?v=c5ef8b3d49' : '');
       },
     });
     wasmState.textContent = 'WASM 已加载';
